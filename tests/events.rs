@@ -44,6 +44,26 @@ fn events_all() {
 }
 
 #[test]
+fn events_iter_counts_remaining_events() {
+    let (mut poll, mut events) = init_with_poll();
+    let waker = Waker::new(poll.registry(), WAKE_TOKEN).unwrap();
+    waker.wake().unwrap();
+    poll.poll(&mut events, Some(Duration::from_millis(100)))
+        .unwrap();
+
+    let len = events.iter().count();
+    let mut iter = events.iter();
+    assert_eq!(iter.next().unwrap().token(), WAKE_TOKEN);
+    assert_eq!(iter.size_hint(), (len - 1, Some(len - 1)));
+    assert_eq!(iter.count(), len - 1);
+
+    let mut iter = events.iter();
+    while iter.next().is_some() {}
+    assert_eq!(iter.size_hint(), (0, Some(0)));
+    assert_eq!(iter.count(), 0);
+}
+
+#[test]
 fn is_event_send_sync() {
     assert_send::<Event>();
     assert_sync::<Event>();
