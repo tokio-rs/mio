@@ -36,8 +36,6 @@ fn listening_read_error(request_first: bool, request: ReadRequest) {
     let token = Token(0);
     let interests = Interest::READABLE | Interest::WRITABLE;
 
-    // Model just the pending read, since Windows can instead return
-    // ERROR_PIPE_LISTENING inline.
     let initial_read = || ReadState::InFlight {
         id: pending.as_ref().unwrap().id(),
         read_requested: false,
@@ -52,6 +50,8 @@ fn listening_read_error(request_first: bool, request: ReadRequest) {
     let timeout = Some(Duration::from_secs(5));
     poll.poll(&mut events, Some(Duration::ZERO)).unwrap();
 
+    // Call the read error handler directly because Windows may report
+    // ERROR_PIPE_LISTENING inline without queuing a completion.
     let finish_read = |pipe: &NamedPipe, op| {
         let mut events = Vec::new();
         let err = io::Error::from_raw_os_error(ERROR_PIPE_LISTENING as i32);

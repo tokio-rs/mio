@@ -1486,14 +1486,26 @@ fn connect_completes_while_deregistered() {
     assert_would_block(server.connect());
 
     let mut client = blocking_client(&name);
-    // Handles the connect's completion, its event goes nowhere.
-    t!(poll.poll(&mut events, Some(Duration::from_millis(100))));
-    assert!(events.is_empty());
-    for res in [server.connect().map(|()| 0), server.read(&mut [0; 4])] {
-        match res {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            res => panic!("expected a `NotFound` error, got {res:?}"),
+    // An earlier read completion can arrive before the connect completion.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        t!(poll.poll(&mut events, Some(Duration::from_millis(100))));
+        assert!(events.is_empty());
+        match server.connect() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => break,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+            res => panic!("unexpected connect result: {res:?}"),
         }
+        assert!(Instant::now() < deadline, "connect never completed");
+    }
+    // The read submitted before deregistration may still be in flight.
+    match server.read(&mut [0; 4]) {
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::WouldBlock
+            ) => {}
+        res => panic!("unexpected read result: {res:?}"),
     }
 
     t!(poll
