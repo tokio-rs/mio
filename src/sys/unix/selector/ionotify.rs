@@ -295,9 +295,15 @@ impl SelectorState {
                 } else {
                     Some(Duration::ZERO)
                 };
-                match self.receive(wait)? {
-                    Some(pulse) => self.handle(&pulse, events, &mut pulsed),
-                    None => break, // timeout
+                match self.receive(wait) {
+                    Ok(Some(pulse)) => self.handle(&pulse, events, &mut pulsed),
+                    Ok(None) => break, // timeout
+                    // Pulses already received have disarmed their fds; `report` arms
+                    // them again, so report them rather than drop them with the error.
+                    Err(err) => {
+                        self.report(&pulsed, events);
+                        return if events.is_empty() { Err(err) } else { Ok(()) };
+                    }
                 }
             }
             self.report(&pulsed, events);
@@ -409,20 +415,28 @@ impl SelectorState {
     /// reports a still-ready fd again, as `event_ports.rs` does.
     fn rearm_raw(&self) -> io::Result<()> {
         let slots = &mut *self.slots.lock().unwrap();
+        let mut result = Ok(());
         for index in slots.rearm.drain(..) {
             let Some(slot) = slots.entries[index].as_mut() else {
                 continue;
             };
 
             slot.reported = 0;
-            let met = arm(slot.fd, &slot.event, interests_to_conds(slot.interests))?;
+            // An fd closed without deregistering fails here. Leave it unarmed rather
+            // than stop: the remaining slots still need re-arming.
+            let Ok(met) = arm(slot.fd, &slot.event, interests_to_conds(slot.interests)) else {
+                continue;
+            };
             if met != 0 {
                 slot.pending |= met;
-                self.notify(index)?;
+                // Keep going: a failure here must not skip the remaining slots.
+                if let Err(err) = self.notify(index) {
+                    result = result.and(Err(err));
+                }
             }
         }
 
-        Ok(())
+        result
     }
 
     /// Send ourselves a READY pulse for slot `index`, so `select` looks at it.
