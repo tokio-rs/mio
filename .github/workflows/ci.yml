@@ -248,7 +248,8 @@ jobs:
           - i686-unknown-hurd-gnu
           # TODO: reenable <https://github.com/tokio-rs/mio/issues/1882>.
           #- powerpc64-ibm-aix
-          - riscv32imc-esp-espidf
+          # TODO: reenable <https://github.com/tokio-rs/mio/issues/2062>.
+          # - riscv32imc-esp-espidf
           - sparcv9-sun-solaris
           - wasm32-unknown-emscripten
           - wasm32-wasip1
