@@ -359,6 +359,10 @@ impl SelectorState {
             .copied()
             .filter(|&index| matches!(slots.entries.get(index), Some(Some(_))))
             .collect();
+        // The kernel and `notify` can both queue a pulse for one slot before
+        // `select` reads them; one `ready` per slot is enough.
+        pulsed.sort_unstable();
+        pulsed.dedup();
         let mut fds: Vec<libc::pollfd> = pulsed
             .iter()
             .map(|&index| libc::pollfd {
