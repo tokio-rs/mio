@@ -141,7 +141,10 @@ pub(crate) fn accept(listener: &net::UnixListener) -> io::Result<(UnixStream, So
     let socket = socket.map(UnixStream::from_std)?;
 
     #[allow(unused_mut)] // See below.
-    let mut path_len = socklen as usize - path_offset(&sockaddr);
+    let mut path_len = usize::min(
+        (socklen as usize).saturating_sub(path_offset(&sockaddr)),
+        sockaddr.sun_path.len(),
+    );
     // On FreeBSD and Darwin, it returns a length of 14/16, but an unnamed (all
     // zero) address. Map that to a length of 0 to match other OS.
     if sockaddr.sun_path[0] == 0 {
