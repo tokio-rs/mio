@@ -227,6 +227,77 @@ fn unix_listener_abstract_namespace() {
     handle.join().unwrap();
 }
 
+#[test]
+#[cfg(target_os = "linux")]
+fn unix_listener_accept_108_byte_peer_path() {
+    use std::mem;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+
+    util::init();
+
+    let listener_path = temp_file("unix_listener_accept_108");
+    let listener = UnixListener::bind(&listener_path).unwrap();
+
+    let mut client_addr: libc::sockaddr_un = unsafe { mem::zeroed() };
+    client_addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    let sun_path_len = client_addr.sun_path.len();
+
+    let prefix = temp_file("mio108");
+    let prefix = prefix.to_str().unwrap();
+    let client_path = format!("{prefix}{}", "a".repeat(sun_path_len - prefix.len()));
+    assert_eq!(client_path.len(), sun_path_len);
+
+    let client = unsafe {
+        let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0);
+        assert!(fd >= 0);
+        OwnedFd::from_raw_fd(fd)
+    };
+
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            client_path.as_ptr(),
+            client_addr.sun_path.as_mut_ptr().cast(),
+            sun_path_len,
+        );
+        assert_eq!(
+            libc::bind(
+                client.as_raw_fd(),
+                (&client_addr as *const libc::sockaddr_un).cast(),
+                mem::size_of::<libc::sockaddr_un>() as libc::socklen_t,
+            ),
+            0
+        );
+
+        let mut server_addr: libc::sockaddr_un = mem::zeroed();
+        server_addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+        let bytes = listener_path.as_os_str().as_bytes();
+        std::ptr::copy_nonoverlapping(
+            bytes.as_ptr(),
+            server_addr.sun_path.as_mut_ptr().cast(),
+            bytes.len(),
+        );
+        let server_len = (mem::size_of::<libc::sa_family_t>() + bytes.len() + 1) as libc::socklen_t;
+        assert_eq!(
+            libc::connect(
+                client.as_raw_fd(),
+                (&server_addr as *const libc::sockaddr_un).cast(),
+                server_len,
+            ),
+            0
+        );
+    }
+
+    let res = listener.accept();
+    let _ = std::fs::remove_file(&client_path);
+    let _ = std::fs::remove_file(&listener_path);
+
+    match res {
+        Ok((_stream, addr)) => assert_eq!(addr.as_pathname(), Some(Path::new(&client_path))),
+        Err(err) => assert_eq!(err.kind(), io::ErrorKind::InvalidInput),
+    }
+}
+
 fn smoke_test<F>(new_listener: F, test_name: &'static str)
 where
     F: FnOnce(&Path) -> io::Result<UnixListener>,

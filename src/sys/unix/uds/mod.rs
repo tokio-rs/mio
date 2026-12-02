@@ -79,6 +79,7 @@ fn unix_addr(address: &SocketAddr) -> (libc::sockaddr_un, libc::socklen_t) {
         Some(&0) | None => {}
         Some(_) => addrlen += 1,
     }
+    addrlen = usize::min(addrlen, mem::size_of::<libc::sockaddr_un>());
 
     // SAFETY: the length is fine to cast to `socklen_t` as it's 32 bits and the
     // address can be at most `SUN_LEN` bytes.
