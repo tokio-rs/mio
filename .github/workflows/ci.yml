@@ -5,6 +5,8 @@ on:
   pull_request:
     branches: [ "master", "v0.7.x", "v0.8.x" ]
 env:
+  # Override the resolver setting in `.cargo/config.toml`.
+  CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: allow
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: full
   CI: true
@@ -80,6 +82,11 @@ jobs:
         os: ["ubuntu-latest", "macos-latest", "windows-latest"]
     steps:
     - uses: actions/checkout@v7
+    - name: Generate lockfile
+      env:
+        # Prefer compatible dependencies.
+        CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+      run: cargo generate-lockfile
     - name: Install cargo-hack
       uses: taiki-e/install-action@cargo-hack
     - name: Check
