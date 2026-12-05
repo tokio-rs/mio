@@ -80,12 +80,11 @@ jobs:
         os: ["ubuntu-latest", "macos-latest", "windows-latest"]
     steps:
     - uses: actions/checkout@v7
-    - uses: dtolnay/rust-toolchain@master
-      with:
-        toolchain: "1.71"
+    - name: Install cargo-hack
+      uses: taiki-e/install-action@cargo-hack
     - name: Check
       # We only run check allowing us to use newer features in tests.
-      run: cargo check --all-features
+      run: cargo hack check --rust-version --all-features
   TestWASI:
     runs-on: ubuntu-latest
     timeout-minutes: 10
