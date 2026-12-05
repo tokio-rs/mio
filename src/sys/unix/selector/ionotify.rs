@@ -354,7 +354,7 @@ impl SelectorState {
     fn report(&self, pulsed: &[usize], events: &mut Events) {
         let slots = &mut *self.slots.lock().unwrap();
         // Deregistered slots have no fd any more; their pulse was in flight.
-        let pulsed: Vec<usize> = pulsed
+        let mut pulsed: Vec<usize> = pulsed
             .iter()
             .copied()
             .filter(|&index| matches!(slots.entries.get(index), Some(Some(_))))
