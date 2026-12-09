@@ -2,6 +2,7 @@ use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 #[cfg(debug_assertions)]
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use libc::{EPOLLET, EPOLLIN, EPOLLOUT, EPOLLPRI, EPOLLRDHUP};
@@ -20,7 +21,8 @@ static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
 pub struct Selector {
     #[cfg(debug_assertions)]
     id: usize,
-    ep: OwnedFd,
+    // Shared between all clones of the `Selector`, see `try_clone`.
+    ep: Arc<OwnedFd>,
 }
 
 impl Selector {
@@ -30,16 +32,16 @@ impl Selector {
         Ok(Selector {
             #[cfg(debug_assertions)]
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-            ep,
+            ep: Arc::new(ep),
         })
     }
 
     pub fn try_clone(&self) -> io::Result<Selector> {
-        self.ep.try_clone().map(|ep| Selector {
+        Ok(Selector {
             // It's the same selector, so we use the same id.
             #[cfg(debug_assertions)]
             id: self.id,
-            ep,
+            ep: Arc::clone(&self.ep),
         })
     }
 

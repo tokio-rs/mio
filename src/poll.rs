@@ -712,6 +712,10 @@ impl Registry {
     ///
     /// Event sources registered with this `Registry` will be registered with
     /// the original `Registry` and `Poll` instance.
+    ///
+    /// The returned `Registry` may use the same file descriptor as the
+    /// original, e.g. when using epoll or kqueue no new file descriptor is
+    /// created.
     pub fn try_clone(&self) -> io::Result<Registry> {
         self.selector.try_clone().map(|selector| Registry {
             selector,

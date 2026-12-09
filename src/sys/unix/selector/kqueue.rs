@@ -5,6 +5,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::slice;
 #[cfg(debug_assertions)]
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 use std::{cmp, io, ptr};
 
@@ -68,7 +69,9 @@ macro_rules! kevent {
 pub struct Selector {
     #[cfg(debug_assertions)]
     id: usize,
-    kq: OwnedFd,
+    // Shared between all clones of the `Selector`, including the one held by
+    // the `Waker`, see `try_clone`.
+    kq: Arc<OwnedFd>,
 }
 
 impl Selector {
@@ -79,16 +82,16 @@ impl Selector {
         Ok(Selector {
             #[cfg(debug_assertions)]
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-            kq,
+            kq: Arc::new(kq),
         })
     }
 
     pub fn try_clone(&self) -> io::Result<Selector> {
-        self.kq.try_clone().map(|kq| Selector {
+        Ok(Selector {
             // It's the same selector, so we use the same id.
             #[cfg(debug_assertions)]
             id: self.id,
-            kq,
+            kq: Arc::clone(&self.kq),
         })
     }
 
