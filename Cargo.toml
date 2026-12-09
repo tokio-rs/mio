@@ -1,6 +1,6 @@
 [package]
 edition = "2021"
-rust-version = "1.71"
+rust-version = "1.70"
 name = "mio"
 # When releasing to crates.io:
 # - Update CHANGELOG.md.
@@ -50,7 +50,7 @@ log = { version = "0.4.8", optional = true }
 libc = "0.2.190"
 
 [target.'cfg(windows)'.dependencies.windows-sys]
-version = "0.61"
+version = ">=0.60, <0.102"
 features = [
   "Wdk_Foundation",                   # Required for AFD.
   "Wdk_Storage_FileSystem",           # Required for AFD.
