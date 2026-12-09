@@ -13,7 +13,7 @@ use std::os::fd::RawFd;
 use std::os::hermit::io::RawFd;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{cmp, fmt, io};
 
 use crate::sys::unix::waker::Waker as WakerInternal;
@@ -191,9 +191,10 @@ impl SelectorState {
         })
     }
 
-    pub fn select(&self, events: &mut Events, mut timeout: Option<Duration>) -> io::Result<()> {
+    pub fn select(&self, events: &mut Events, timeout: Option<Duration>) -> io::Result<()> {
         events.clear();
 
+        let start = Instant::now();
         let mut fds = self.fds.lock().unwrap();
 
         // Keep track of fds that receive POLLHUP or POLLERR (i.e. won't receive further
@@ -212,9 +213,14 @@ impl SelectorState {
                 fds = self.operations_complete.wait(fds).unwrap();
             }
 
-            if self.notify_waker.woken() {
-                timeout = Some(Duration::from_secs(0))
-            }
+            // Registry changes wake poll so they can be applied. If no I/O event
+            // was produced, the loop below polls again; preserve the original
+            // timeout instead of restarting it after each wakeup.
+            let timeout = if self.notify_waker.woken() {
+                Some(Duration::from_secs(0))
+            } else {
+                timeout.map(|timeout| timeout.saturating_sub(start.elapsed()))
+            };
 
             // Perform the poll.
             trace!("Polling on {:?}", &fds);
