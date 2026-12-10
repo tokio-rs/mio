@@ -4,8 +4,9 @@ use std::io;
 
 /// Waker allows cross-thread waking of [`Poll`].
 ///
-/// When created it will cause events with [`readable`] readiness and the
-/// provided `token` if [`wake`] is called, possibly from another thread.
+/// When [`wake`] is called, possibly from another thread, it will trigger an
+/// event with [`readable`] readiness and the `token` provided in creation. See
+/// the example below.
 ///
 /// [`Poll`]: struct.Poll.html
 /// [`readable`]: ./event/struct.Event.html#method.is_readable
@@ -89,7 +90,11 @@ impl Waker {
 
     /// Wake up the [`Poll`] associated with this `Waker`.
     ///
+    /// This will trigger an event with [`readable`] readiness and the `token`
+    /// provided in creation.
+    ///
     /// [`Poll`]: struct.Poll.html
+    /// [`readable`]: ./event/struct.Event.html#method.is_readable
     pub fn wake(&self) -> io::Result<()> {
         self.inner.wake()
     }
