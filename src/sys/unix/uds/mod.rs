@@ -73,11 +73,19 @@ fn unix_addr(address: &SocketAddr) -> (libc::sockaddr_un, libc::socklen_t) {
     };
 
     let mut addrlen = path_offset(&sockaddr) + addr.len();
-    // +1 for null byte at the end of the path, not needed for abstract
-    // namespaces (which start with a null byte).
-    match addr.first() {
-        Some(&0) | None => {}
-        Some(_) => addrlen += 1,
+    // +1 for the null byte: the terminating null byte of a pathname
+    // address, or the leading null byte of an abstract address. The
+    // leading null byte is always present for abstract addresses, even
+    // when the name itself starts with (or is) a null byte, so for
+    // abstract addresses the +1 must not depend on the name's first
+    // byte, otherwise the address is truncated by one byte.
+    if offset == 1 {
+        addrlen += 1;
+    } else {
+        match addr.first() {
+            Some(&0) | None => {}
+            Some(_) => addrlen += 1,
+        }
     }
     addrlen = usize::min(addrlen, mem::size_of::<libc::sockaddr_un>());
 
@@ -186,12 +194,15 @@ mod tests {
         const PATH: &[u8] = &[0, 116, 111, 107, 105, 111];
         const PATH_LEN: usize = 6;
 
-        // Abstract addresses do not have a null terminator, so `socklen` is
-        // expected to be `PATH_LEN` + `offset`.
+        // Abstract addresses start with a null byte that is part of the
+        // address, so `socklen` is `PATH_LEN` + `offset` + 1 for the
+        // leading null byte, even when the name itself starts with a
+        // null byte. Without the +1 the address is truncated by one
+        // byte (see #2041).
         let address = SocketAddr::from_abstract_name(PATH).unwrap();
         let (sockaddr, actual) = unix_addr(&address);
         let offset = path_offset(&sockaddr);
-        let expected = PATH_LEN + offset;
+        let expected = PATH_LEN + offset + 1;
         assert_eq!(expected as libc::socklen_t, actual)
     }
 }

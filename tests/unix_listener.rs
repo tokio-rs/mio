@@ -298,6 +298,37 @@ fn unix_listener_accept_108_byte_peer_path() {
     }
 }
 
+#[test]
+#[cfg(any(target_os = "android", target_os = "linux"))]
+fn unix_listener_abstract_namespace_leading_nul() {
+    #[cfg(target_os = "android")]
+    use std::os::android::net::SocketAddrExt;
+    #[cfg(target_os = "linux")]
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::SocketAddr;
+
+    // An abstract name starting with a NUL byte must not be truncated by
+    // one byte: the leading NUL of the abstract namespace is always
+    // present, so the address length must account for it (see #2041).
+    let num: u64 = rand::random();
+    let name = format!("\0mio-abstract-uds-{num}");
+    let address = SocketAddr::from_abstract_name(name.as_bytes()).unwrap();
+    let listener = UnixListener::bind_addr(&address).unwrap();
+    assert_eq!(
+        listener.local_addr().unwrap().as_abstract_name(),
+        address.as_abstract_name(),
+    );
+
+    // An empty abstract name binds as an empty abstract name, matching
+    // `std`, not as an unnamed (autobind) socket.
+    let address = SocketAddr::from_abstract_name(b"").unwrap();
+    let listener = UnixListener::bind_addr(&address).unwrap();
+    assert_eq!(
+        listener.local_addr().unwrap().as_abstract_name(),
+        Some(b"".as_slice()),
+    );
+}
+
 fn smoke_test<F>(new_listener: F, test_name: &'static str)
 where
     F: FnOnce(&Path) -> io::Result<UnixListener>,
