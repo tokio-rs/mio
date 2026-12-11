@@ -4,6 +4,8 @@
   (https://github.com/tokio-rs/mio/pull/2053).
 * Fix an issue with the length of addresses in `UnixListener::accept`
   (https://github.com/tokio-rs/mio/pull/2068).
+  * Fixed an issue with the length of abstract addresses
+  (https://github.com/tokio-rs/mio/pull/2069).
 
 # 1.2.5
 
