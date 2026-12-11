@@ -301,7 +301,10 @@ fn unix_listener_accept_108_byte_peer_path() {
 #[test]
 #[cfg(any(target_os = "android", target_os = "linux"))]
 fn unix_listener_abstract_namespace_leading_nul() {
+    #[cfg(target_os = "linux")]
     use std::os::linux::net::SocketAddrExt;
+    #[cfg(target_os = "android")]
+    use std::os::android::net::SocketAddrExt;
     use std::os::unix::net::SocketAddr;
 
     // An abstract name starting with a NUL byte must not be truncated by
