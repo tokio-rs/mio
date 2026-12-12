@@ -11,6 +11,9 @@ use mio::event::Source;
 use mio::net::{TcpListener, TcpStream, UdpSocket};
 use mio::{event, Events, Interest, Poll, Registry, Token};
 
+#[cfg(all(unix, mio_unsupported_force_poll_poll))]
+use std::sync::atomic::{AtomicBool, Ordering};
+
 mod util;
 use util::{
     any_local_address, assert_send, assert_sync, expect_events, expect_no_events, init,
@@ -428,6 +431,45 @@ fn register_during_poll() {
 
     barrier.wait();
     handle1.join().unwrap();
+}
+
+#[cfg(all(unix, mio_unsupported_force_poll_poll))]
+#[test]
+fn registry_changes_do_not_restart_poll_timeout() {
+    use std::time::Instant;
+
+    let (mut poll, mut events) = init_with_poll();
+    let registry = poll.registry().try_clone().unwrap();
+    let mut listener = TcpListener::bind(any_local_address()).unwrap();
+    registry
+        .register(&mut listener, ID1, Interest::READABLE)
+        .unwrap();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let thread_stop = Arc::clone(&stop);
+    let handle = thread::spawn(move || {
+        sleep(Duration::from_millis(50));
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while !thread_stop.load(Ordering::Relaxed) && Instant::now() < deadline {
+            registry
+                .reregister(&mut listener, ID1, Interest::READABLE)
+                .unwrap();
+            sleep(Duration::from_millis(10));
+        }
+    });
+
+    let start = Instant::now();
+    poll.poll(&mut events, Some(Duration::from_millis(200)))
+        .unwrap();
+    let elapsed = start.elapsed();
+
+    stop.store(true, Ordering::Relaxed);
+    handle.join().unwrap();
+    assert!(
+        elapsed < Duration::from_millis(700),
+        "poll took {elapsed:?}"
+    );
+    assert!(events.is_empty());
 }
 
 // This test checks the following reregister constraints:
