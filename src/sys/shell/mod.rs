@@ -7,9 +7,9 @@ macro_rules! os_required {
 mod selector;
 pub(crate) use self::selector::{event, Event, Events, Selector};
 
-#[cfg(not(any(target_os = "wasi", target_os = "horizon")))]
+#[cfg(not(any(all(target_os = "wasi", not(target_env = "p3")), target_os = "horizon")))]
 mod waker;
-#[cfg(not(any(target_os = "wasi", target_os = "horizon")))]
+#[cfg(not(any(all(target_os = "wasi", not(target_env = "p3")), target_os = "horizon")))]
 pub(crate) use self::waker::Waker;
 
 cfg_net! {
