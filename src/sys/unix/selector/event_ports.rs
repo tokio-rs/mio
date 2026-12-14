@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
+#[cfg(debug_assertions)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -22,7 +23,7 @@ const ERROR_EVENTS: EventMask = libc::POLLERR as EventMask | libc::POLLHUP as Ev
 pub struct Selector {
     #[cfg(debug_assertions)]
     id: usize,
-    port: OwnedFd,
+    port: Arc<OwnedFd>,
     state: Arc<SelectorState>,
     events: EventBuffer,
 }
@@ -72,7 +73,7 @@ impl Selector {
         Ok(Selector {
             #[cfg(debug_assertions)]
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-            port,
+            port: Arc::new(port),
             events: EventBuffer::new(),
             state: Arc::new(SelectorState {
                 fds: Mutex::new(HashMap::new()),
@@ -81,11 +82,13 @@ impl Selector {
     }
 
     pub fn try_clone(&self) -> io::Result<Selector> {
-        self.port.try_clone().map(|port| Selector {
-            // It's the same selector, so we use the same id.
+        // Closing a duplicated port descriptor can remove this process's
+        // FD event associations even when another descriptor remains open.
+        // Keep one descriptor alive until the last selector clone is dropped.
+        Ok(Selector {
             #[cfg(debug_assertions)]
             id: self.id,
-            port,
+            port: Arc::clone(&self.port),
             events: EventBuffer::new(),
             state: Arc::clone(&self.state),
         })
