@@ -1,4 +1,4 @@
-#![cfg(not(all(target_os = "wasi", not(target_env = "p3"))))]
+#![cfg(not(all(target_os = "wasi", any(target_env = "p1", target_env = "p2"))))]
 #![cfg(all(feature = "os-poll", feature = "net"))]
 
 use mio::{Events, Poll, Token, Waker};

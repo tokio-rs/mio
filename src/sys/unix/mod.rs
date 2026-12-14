@@ -177,7 +177,7 @@ cfg_os_poll! {
             all(target_os = "wasi", target_env = "p3"),
         ),
         not(target_os = "hermit"),
-        not(all(target_os = "wasi", not(target_env = "p3"))),
+        not(all(target_os = "wasi", any(target_env = "p1", target_env = "p2"))),
     ))]
     pub(crate) mod pipe;
 }

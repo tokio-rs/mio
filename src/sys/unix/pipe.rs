@@ -38,7 +38,7 @@ pub(crate) fn new_raw() -> io::Result<[RawFd; 2]> {
         extern "C" {
             fn pipe2(fds: *mut libc::c_int, flags: libc::c_int) -> libc::c_int;
         }
-        if pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) != 0 {
+        if pipe2(fds.as_mut_ptr(), libc::O_NONBLOCK) != 0 {
             return Err(io::Error::last_os_error());
         }
     }
