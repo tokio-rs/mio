@@ -2,9 +2,7 @@
 #![cfg(all(feature = "os-poll", feature = "net"))]
 
 use mio::{Events, Poll, Token, Waker};
-#[cfg(not(target_os = "wasi"))]
 use std::sync::{Arc, Barrier};
-#[cfg(not(target_os = "wasi"))]
 use std::thread;
 use std::time::Duration;
 
@@ -48,7 +46,7 @@ fn waker_multiple_wakeups_same_thread() {
 }
 
 #[test]
-#[cfg(not(target_os = "wasi"))] // Needs threads.
+#[cfg_attr(target_os = "wasi", ignore = "WASI does not yet support multithreading")]
 fn waker_wakeup_different_thread() {
     init();
 
@@ -72,7 +70,7 @@ fn waker_wakeup_different_thread() {
 }
 
 #[test]
-#[cfg(not(target_os = "wasi"))] // Needs threads.
+#[cfg_attr(target_os = "wasi", ignore = "WASI does not yet support multithreading")]
 fn waker_multiple_wakeups_different_thread() {
     init();
 

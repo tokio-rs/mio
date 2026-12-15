@@ -32,16 +32,8 @@ pub(crate) fn new_raw() -> io::Result<[RawFd; 2]> {
         }
     }
 
-    // The `libc` crate has no `pipe2` binding for WASI, but wasi-libc has it.
     #[cfg(all(target_os = "wasi", target_env = "p3"))]
-    unsafe {
-        extern "C" {
-            fn pipe2(fds: *mut libc::c_int, flags: libc::c_int) -> libc::c_int;
-        }
-        if pipe2(fds.as_mut_ptr(), libc::O_NONBLOCK) != 0 {
-            return Err(io::Error::last_os_error());
-        }
-    }
+    syscall!(pipe2(fds.as_mut_ptr(), libc::O_NONBLOCK))?;
 
     #[cfg(any(
         target_os = "aix",
