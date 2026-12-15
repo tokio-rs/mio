@@ -8,7 +8,7 @@ env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: full
   CI: true
-  WASMTIME_VERSION: 47.0.0
+  WASMTIME_VERSION: 51.0.1
   # Pin a specific miri version
   rust_miri_nightly: nightly-2026-10-05
 
@@ -94,6 +94,7 @@ jobs:
     - uses: dtolnay/rust-toolchain@nightly
       with:
         components: rust-src
+        targets: wasm32-wasip2
     # Here we use nightly, `-Cpanic=unwind` and `-Zbuild-std` because the
     # default for Rust Wasm targets is `panic=abort`, which causes the guest to
     # trap, preventing the test harness from gracefully failing the test and
@@ -106,11 +107,33 @@ jobs:
         tar xf wasmtime-v${WASMTIME_VERSION}-x86_64-linux.tar.xz
         echo CARGO_TARGET_WASM32_WASIP2_RUNNER="$(pwd)/wasmtime-v${WASMTIME_VERSION}-x86_64-linux/wasmtime run -Sinherit-network" >> $GITHUB_ENV
         echo WASMTIME_BACKTRACE_DETAILS=1 >> $GITHUB_ENV
-        echo RUSTFLAGS="-Cpanic=unwind" >> $GITHUB_ENV        
-    - name: Install target
-      run: rustup target add wasm32-wasip2
+        echo RUSTFLAGS="-Cpanic=unwind" >> $GITHUB_ENV
     - name: Tests
       run: cargo +nightly test --target wasm32-wasip2 -Zbuild-std --all-features --tests --examples --lib
+  TestWASIp3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # TODO: remove once a `libc` release has `pipe2` for WASI, see
+      # <https://github.com/rust-lang/libc/pull/5831>.
+      CARGO_PATCH_LIBC: >-
+        --config patch.crates-io.libc.git="https://github.com/eduardomourar/libc"
+        --config patch.crates-io.libc.branch="wasi-pipe-0.2"
+    steps:
+    - uses: actions/checkout@v7
+    - uses: dtolnay/rust-toolchain@nightly
+      with:
+        components: rust-src
+        targets: wasm32-wasip3
+    - name: Setup `wasmtime`
+      run: |
+        curl -OL https://github.com/bytecodealliance/wasmtime/releases/download/v${WASMTIME_VERSION}/wasmtime-v${WASMTIME_VERSION}-x86_64-linux.tar.xz
+        tar xf wasmtime-v${WASMTIME_VERSION}-x86_64-linux.tar.xz
+        echo CARGO_TARGET_WASM32_WASIP3_RUNNER="$(pwd)/wasmtime-v${WASMTIME_VERSION}-x86_64-linux/wasmtime run -Sp3 -Sinherit-network -Wcomponent-model-async" >> $GITHUB_ENV
+        echo WASMTIME_BACKTRACE_DETAILS=1 >> $GITHUB_ENV
+        echo RUSTFLAGS="-Cpanic=unwind" >> $GITHUB_ENV
+    - name: Tests
+      run: cargo +nightly test --target wasm32-wasip3 -Zbuild-std --all-features --tests --examples --lib $CARGO_PATCH_LIBC
   TestEmscripten:
     runs-on: ubuntu-latest
     timeout-minutes: 20
