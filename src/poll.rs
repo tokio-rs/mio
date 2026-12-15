@@ -17,9 +17,21 @@
     )),
 ))]
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, RawFd};
-#[cfg(all(debug_assertions, not(any(target_os = "wasi", target_os = "horizon"))))]
+#[cfg(all(
+    debug_assertions,
+    not(any(
+        all(target_os = "wasi", any(target_env = "p1", target_env = "p2")),
+        target_os = "horizon"
+    ))
+))]
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(all(debug_assertions, not(any(target_os = "wasi", target_os = "horizon"))))]
+#[cfg(all(
+    debug_assertions,
+    not(any(
+        all(target_os = "wasi", any(target_env = "p1", target_env = "p2")),
+        target_os = "horizon"
+    ))
+))]
 use std::sync::Arc;
 use std::time::Duration;
 use std::{fmt, io};
@@ -277,7 +289,13 @@ pub struct Poll {
 pub struct Registry {
     selector: sys::Selector,
     /// Whether this selector currently has an associated waker.
-    #[cfg(all(debug_assertions, not(any(target_os = "wasi", target_os = "horizon"))))]
+    #[cfg(all(
+        debug_assertions,
+        not(any(
+            all(target_os = "wasi", any(target_env = "p1", target_env = "p2")),
+            target_os = "horizon"
+        ))
+    ))]
     has_waker: Arc<AtomicBool>,
 }
 
@@ -323,7 +341,7 @@ impl Poll {
             sys::Selector::new().map(|selector| Poll {
                 registry: Registry {
                     selector,
-                    #[cfg(all(debug_assertions, not(any(target_os = "wasi", target_os = "horizon"))))]
+                    #[cfg(all(debug_assertions, not(any(all(target_os = "wasi", any(target_env = "p1", target_env = "p2")), target_os = "horizon"))))]
                     has_waker: Arc::new(AtomicBool::new(false)),
                 },
             })
@@ -717,14 +735,26 @@ impl Registry {
     pub fn try_clone(&self) -> io::Result<Registry> {
         self.selector.try_clone().map(|selector| Registry {
             selector,
-            #[cfg(all(debug_assertions, not(any(target_os = "wasi", target_os = "horizon"))))]
+            #[cfg(all(
+                debug_assertions,
+                not(any(
+                    all(target_os = "wasi", any(target_env = "p1", target_env = "p2")),
+                    target_os = "horizon"
+                ))
+            ))]
             has_waker: Arc::clone(&self.has_waker),
         })
     }
 
     /// Internal check to ensure only a single `Waker` is active per [`Poll`]
     /// instance.
-    #[cfg(all(debug_assertions, not(any(target_os = "wasi", target_os = "horizon"))))]
+    #[cfg(all(
+        debug_assertions,
+        not(any(
+            all(target_os = "wasi", any(target_env = "p1", target_env = "p2")),
+            target_os = "horizon"
+        ))
+    ))]
     pub(crate) fn register_waker(&self) {
         assert!(
             !self.has_waker.swap(true, Ordering::AcqRel),
@@ -733,7 +763,11 @@ impl Registry {
     }
 
     /// Get access to the `sys::Selector`.
-    #[cfg(any(not(target_os = "wasi"), feature = "net"))]
+    #[cfg(any(
+        not(target_os = "wasi"),
+        all(target_os = "wasi", target_env = "p3"),
+        feature = "net"
+    ))]
     #[cfg_attr(target_os = "horizon", allow(dead_code))]
     pub(crate) fn selector(&self) -> &sys::Selector {
         &self.selector

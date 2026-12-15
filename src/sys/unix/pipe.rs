@@ -32,6 +32,9 @@ pub(crate) fn new_raw() -> io::Result<[RawFd; 2]> {
         }
     }
 
+    #[cfg(all(target_os = "wasi", target_env = "p3"))]
+    syscall!(pipe2(fds.as_mut_ptr(), libc::O_NONBLOCK))?;
+
     #[cfg(any(
         target_os = "aix",
         target_os = "haiku",
@@ -67,6 +70,8 @@ pub(crate) fn new_raw() -> io::Result<[RawFd; 2]> {
     Ok(fds)
 }
 
+// `mio::unix::pipe` is not exported on WASI.
+#[cfg(not(target_os = "wasi"))]
 cfg_os_ext! {
 use std::fs::File;
 use std::io::{IoSlice, IoSliceMut, Read, Write};
