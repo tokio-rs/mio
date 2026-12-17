@@ -17,10 +17,14 @@ test_all: check_all_targets
 # NOTE: Requires a nightly compiler.
 # NOTE: Keep `RUSTFLAGS` and `RUSTDOCFLAGS` in sync to ensure the doc tests
 # compile correctly.
+#
+# MemorySanitizer cannot see what the kernel writes through a raw system call,
+# so it would report the events `epoll_pwait2(2)` returns as uninitialized.
+test_sanitizer: SAN_CFG = $(if $(filter memory,$(SAN)),--cfg mio_unsupported_force_epoll_wait)
 test_sanitizer:
 	@if [ -z $${SAN+x} ]; then echo "Required '\$$SAN' variable is not set" 1>&2; exit 1; fi
-	RUSTFLAGS="-Z sanitizer=$$SAN -Z sanitizer-memory-track-origins" \
-	RUSTDOCFLAGS="-Z sanitizer=$$SAN -Z sanitizer-memory-track-origins" \
+	RUSTFLAGS="-Z sanitizer=$$SAN -Z sanitizer-memory-track-origins $(SAN_CFG)" \
+	RUSTDOCFLAGS="-Z sanitizer=$$SAN -Z sanitizer-memory-track-origins $(SAN_CFG)" \
 	cargo test -Z build-std --all-features --target $(RUSTUP_TARGET)
 
 # Check all targets using all features.

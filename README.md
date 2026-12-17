@@ -184,6 +184,11 @@ Current flags:
    for `mio::Poll`.
  * `mio_unsupported_force_waker_pipe`, uses an implementation based on `pipe(2)`
    for `mio::Waker`.
+ * `mio_unsupported_force_epoll_wait`, never calls `epoll_pwait2(2)`: every
+   `mio::Poll::poll` timeout is rounded up to whole milliseconds for
+   `epoll_wait(2)`. Use it where a seccomp filter kills a process that makes a
+   system call the filter does not know, and under MemorySanitizer, which cannot
+   see the events the kernel writes through the raw system call.
 
 **Again, Mio does not officially supports this**. Furthermore these flags may
 disappear in the future.

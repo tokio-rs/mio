@@ -57,6 +57,18 @@ jobs:
       run: cargo test --all-features
     - name: Tests release build
       run: cargo test --release --all-features
+  TestEpollWait:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RUSTFLAGS: "--cfg mio_unsupported_force_epoll_wait"
+    steps:
+    - uses: actions/checkout@v7
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Tests
+      run: cargo test --all-features
+    - name: Tests release build
+      run: cargo test --release --all-features
   MinimalVersions:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -379,6 +391,7 @@ jobs:
     needs:
       - Test
       - TestPoll
+      - TestEpollWait
       - MinimalVersions
       - MSRV
       - Nightly

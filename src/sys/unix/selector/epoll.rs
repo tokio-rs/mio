@@ -44,6 +44,21 @@ impl Selector {
     }
 
     pub fn select(&self, events: &mut Events, timeout: Option<Duration>) -> io::Result<()> {
+        // `epoll_wait` takes whole milliseconds, so a timeout with a fraction
+        // of a millisecond is waited for with `epoll_pwait2` where the kernel
+        // has it, and ends when asked instead of up to a millisecond later.
+        #[cfg(all(
+            target_os = "linux",
+            any(target_env = "gnu", target_env = "musl"),
+            not(miri),
+            not(mio_unsupported_force_epoll_wait)
+        ))]
+        if let Some(timeout) = timeout.filter(|to| to.subsec_nanos() % 1_000_000 != 0) {
+            if let Some(res) = pwait2::select(self.ep.as_raw_fd(), events, timeout) {
+                return res;
+            }
+        }
+
         let timeout = timeout
             .map(|to| {
                 // `Duration::as_millis` truncates, so round up. This avoids
@@ -142,6 +157,88 @@ fn interests_to_epoll(interests: Interest) -> u32 {
     }
 
     kind as u32
+}
+
+/// `epoll_pwait2(2)`, Linux 5.11: `epoll_wait` with a `timespec` timeout.
+///
+/// A seccomp filter that kills the process on a system call it does not know
+/// (systemd's `SystemCallFilter=` without `SystemCallErrorNumber=`, in versions
+/// that predate the call) cannot be detected here; build with
+/// `--cfg mio_unsupported_force_epoll_wait` to never make the call.
+#[cfg(all(
+    target_os = "linux",
+    any(target_env = "gnu", target_env = "musl"),
+    not(miri),
+    not(mio_unsupported_force_epoll_wait)
+))]
+mod pwait2 {
+    use std::io;
+    use std::os::fd::RawFd;
+    use std::ptr;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    use super::Events;
+
+    /// Set once the kernel, or a seccomp filter, has refused the call.
+    static UNAVAILABLE: AtomicBool = AtomicBool::new(false);
+
+    /// The kernel's `struct __kernel_timespec`, 64-bit on every architecture,
+    /// which is what `epoll_pwait2` reads (`libc::timespec` is not, on 32-bit
+    /// targets).
+    #[repr(C)]
+    struct KernelTimespec {
+        tv_sec: i64,
+        tv_nsec: i64,
+    }
+
+    /// Waits like `epoll_wait` for at most `timeout`, or returns `None`
+    /// without waiting if `epoll_pwait2` is not available, so the caller
+    /// falls back to `epoll_wait`.
+    pub(super) fn select(
+        ep: RawFd,
+        events: &mut Events,
+        timeout: Duration,
+    ) -> Option<io::Result<()>> {
+        if UNAVAILABLE.load(Ordering::Relaxed) {
+            return None;
+        }
+        let timeout = KernelTimespec {
+            tv_sec: i64::try_from(timeout.as_secs()).unwrap_or(i64::MAX),
+            tv_nsec: i64::from(timeout.subsec_nanos()),
+        };
+        events.clear();
+        // SAFETY: `events` has room for `capacity` events and `timeout`
+        // outlives the call. A null signal mask makes the call an
+        // `epoll_wait`; the kernel ignores the mask size then.
+        let n_events = unsafe {
+            libc::syscall(
+                libc::SYS_epoll_pwait2,
+                ep,
+                events.as_mut_ptr(),
+                events.capacity() as libc::c_int,
+                &timeout as *const KernelTimespec,
+                ptr::null::<libc::sigset_t>(),
+                0 as libc::size_t,
+            )
+        };
+        if n_events < 0 {
+            let err = io::Error::last_os_error();
+            return match err.raw_os_error() {
+                // `ENOSYS`: a kernel older than 5.11. `EPERM`: a seccomp
+                // filter written before the call existed; std similarly treats
+                // `statx` as unavailable then.
+                Some(libc::ENOSYS | libc::EPERM) => {
+                    UNAVAILABLE.store(true, Ordering::Relaxed);
+                    None
+                }
+                _ => Some(Err(err)),
+            };
+        }
+        // SAFETY: `epoll_pwait2` assigned `n_events` events.
+        unsafe { events.set_len(n_events as usize) };
+        Some(Ok(()))
+    }
 }
 
 pub type Event = libc::epoll_event;

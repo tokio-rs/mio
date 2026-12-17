@@ -97,6 +97,72 @@ fn zero_duration_polls_events() {
     drop(listener);
 }
 
+/// `epoll_wait` rounds a timeout up; it never ends a wait early.
+#[test]
+#[cfg(all(
+    any(target_os = "android", target_os = "linux"),
+    not(mio_unsupported_force_poll_poll)
+))]
+fn sub_millisecond_timeout_is_not_shortened() {
+    init();
+
+    let mut poll = Poll::new().unwrap();
+    let mut events = Events::with_capacity(16);
+    for timeout in [Duration::from_micros(300), Duration::from_micros(1_500)] {
+        let start = std::time::Instant::now();
+        poll.poll(&mut events, Some(timeout)).unwrap();
+        assert!(events.is_empty());
+        assert!(start.elapsed() >= timeout, "{:?}", start.elapsed());
+    }
+}
+
+/// Where the kernel has `epoll_pwait2`, a timeout with a fraction of a
+/// millisecond is not rounded up to the next millisecond.
+#[test]
+#[cfg(all(
+    target_os = "linux",
+    any(target_env = "gnu", target_env = "musl"),
+    not(miri),
+    not(mio_unsupported_force_poll_poll),
+    not(mio_unsupported_force_epoll_wait)
+))]
+fn sub_millisecond_timeout_is_not_rounded_up() {
+    init();
+
+    // An invalid descriptor answers `EBADF` where the call exists, and
+    // `ENOSYS` (or `EPERM` under an older seccomp filter) where it does not.
+    let probe = unsafe {
+        libc::syscall(
+            libc::SYS_epoll_pwait2,
+            -1,
+            std::ptr::null_mut::<libc::epoll_event>(),
+            1,
+            std::ptr::null::<libc::timespec>(),
+            std::ptr::null::<libc::sigset_t>(),
+            0,
+        )
+    };
+    if probe != -1 || io::Error::last_os_error().raw_os_error() != Some(libc::EBADF) {
+        return;
+    }
+
+    let mut poll = Poll::new().unwrap();
+    let mut events = Events::with_capacity(16);
+    let timeout = Duration::from_micros(1_200);
+    // Rounded up, every wait would take at least 2 ms; take the shortest of
+    // several so a busy machine does not fail the test.
+    let shortest = (0..20)
+        .map(|_| {
+            let start = std::time::Instant::now();
+            poll.poll(&mut events, Some(timeout)).unwrap();
+            start.elapsed()
+        })
+        .min()
+        .unwrap();
+    assert!(shortest >= timeout, "{shortest:?}");
+    assert!(shortest < Duration::from_millis(2), "{shortest:?}");
+}
+
 #[test]
 fn poll_closes_fd() {
     init();
