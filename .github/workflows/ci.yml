@@ -391,6 +391,7 @@ jobs:
     needs:
       - Test
       - TestPoll
+      - TestEpollWait
       - MinimalVersions
       - MSRV
       - Nightly
