@@ -41,7 +41,11 @@ impl Waker {
         // the pipe buffer to be completely empty for an edge-triggered
         // wakeup on the pipe read side.
         // See https://www.illumos.org/issues/13436.
-        #[cfg(target_os = "illumos")]
+        //
+        // The kqueue implementation on Haiku has a similar issue where
+        // EVFILT_READ events are only raised on a pipe if it is
+        // already empty (https://dev.haiku-os.org/ticket/20588).
+        #[cfg(any(target_os = "illumos", target_os = "haiku"))]
         self.empty();
 
         match (&self.sender).write(&[1]) {

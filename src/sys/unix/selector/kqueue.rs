@@ -22,7 +22,12 @@ type Count = libc::c_int;
 type Count = libc::size_t;
 
 // Type of the `filter` field in the `kevent` structure.
-#[cfg(any(target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd"))]
+#[cfg(any(
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "haiku"
+))]
 type Filter = libc::c_short;
 #[cfg(any(
     target_os = "ios",
@@ -36,7 +41,12 @@ type Filter = i16;
 type Filter = u32;
 
 // Type of the `flags` field in the `kevent` structure.
-#[cfg(any(target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd"))]
+#[cfg(any(
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "haiku"
+))]
 type Flags = libc::c_ushort;
 #[cfg(any(
     target_os = "ios",
@@ -196,6 +206,7 @@ impl Selector {
         )
     }
 
+    #[cfg(not(target_os = "haiku"))]
     pub fn deregister(&self, fd: RawFd) -> io::Result<()> {
         let flags = libc::EV_DELETE | libc::EV_RECEIPT;
         let mut changes: [libc::kevent; 2] = [
@@ -210,6 +221,32 @@ impl Selector {
         // about that since our goal is to remove it.
         kevent_register(self.kq.as_raw_fd(), &mut changes, &[libc::ENOENT as i64])
     }
+    }
+
+    // Haiku r1beta6 has a bug in `kevent` where changeset entries with
+    // EV_RECEIPT sometimes cause the thread to erroneously wait for
+    // events that never arrive (https://dev.haiku-os.org/ticket/20586).
+    // As a fast-and-loose workaround, since we ignore ENOENT anyway,
+    // and other error receipts should not occur in correct code,
+    // simply request the changes to delete any read/write interest
+    // in the fd and assume doing so succeeded.
+    #[cfg(target_os = "haiku")]
+    pub fn deregister(&self, fd: RawFd) -> io::Result<()> {
+        let changes: [libc::kevent; 2] = [
+            kevent!(fd, libc::EVFILT_WRITE, libc::EV_DELETE, 0),
+            kevent!(fd, libc::EVFILT_READ, libc::EV_DELETE, 0),
+        ];
+
+        let _ = syscall!(kevent(
+            self.kq.as_raw_fd(),
+            changes.as_ptr(),
+            changes.len() as Count,
+            ptr::null_mut(),
+            0,
+            ptr::null(),
+        ));
+
+        Ok(())
     }
 
     // For Darwin (macOS, iOS, etc.) we don't need any setup.
@@ -498,10 +535,14 @@ pub mod event {
             PartialEq::eq,
             libc::EVFILT_READ,
             libc::EVFILT_WRITE,
+            #[cfg(not(target_os = "haiku"))]
             libc::EVFILT_AIO,
+            #[cfg(not(target_os = "haiku"))]
             libc::EVFILT_VNODE,
             libc::EVFILT_PROC,
+            #[cfg(not(target_os = "haiku"))]
             libc::EVFILT_SIGNAL,
+            #[cfg(not(target_os = "haiku"))]
             libc::EVFILT_TIMER,
             #[cfg(target_os = "freebsd")]
             libc::EVFILT_PROCDESC,
@@ -561,18 +602,21 @@ pub mod event {
             libc::EV_ADD,
             libc::EV_DELETE,
             libc::EV_ENABLE,
+            #[cfg(not(target_os = "haiku"))]
             libc::EV_DISABLE,
             libc::EV_ONESHOT,
             libc::EV_CLEAR,
             libc::EV_RECEIPT,
+            #[cfg(not(target_os = "haiku"))]
             libc::EV_DISPATCH,
             #[cfg(target_os = "freebsd")]
             libc::EV_DROP,
+            #[cfg(not(target_os = "haiku"))]
             libc::EV_FLAG1,
             libc::EV_ERROR,
             libc::EV_EOF,
             // Not stable across OS versions on OpenBSD.
-            #[cfg(not(target_os = "openbsd"))]
+            #[cfg(not(any(target_os = "openbsd", target_os = "haiku")))]
             libc::EV_SYSFLAGS,
             #[cfg(any(
                 target_os = "ios",
@@ -679,8 +723,11 @@ pub mod event {
                 target_os = "watchos",
             ))]
             libc::NOTE_FFLAGSMASK,
+            #[cfg(not(target_os = "haiku"))]
             libc::NOTE_LOWAT,
+            #[cfg(not(target_os = "haiku"))]
             libc::NOTE_DELETE,
+            #[cfg(not(target_os = "haiku"))]
             libc::NOTE_WRITE,
             #[cfg(target_os = "dragonfly")]
             libc::NOTE_OOB,
@@ -694,9 +741,13 @@ pub mod event {
                 target_os = "watchos"
             ))]
             libc::NOTE_EXTEND,
+            #[cfg(not(target_os = "haiku"))]
             libc::NOTE_ATTRIB,
+            #[cfg(not(target_os = "haiku"))]
             libc::NOTE_LINK,
+            #[cfg(not(target_os = "haiku"))]
             libc::NOTE_RENAME,
+            #[cfg(not(target_os = "haiku"))]
             libc::NOTE_REVOKE,
             #[cfg(any(
                 target_os = "ios",
@@ -709,7 +760,9 @@ pub mod event {
             #[cfg(any(target_os = "openbsd"))]
             libc::NOTE_TRUNCATE,
             libc::NOTE_EXIT,
+            #[cfg(not(target_os = "haiku"))]
             libc::NOTE_FORK,
+            #[cfg(not(target_os = "haiku"))]
             libc::NOTE_EXEC,
             #[cfg(any(
                 target_os = "ios",
@@ -735,6 +788,7 @@ pub mod event {
                 target_os = "watchos"
             ))]
             libc::NOTE_EXIT_DETAIL,
+            #[cfg(not(target_os = "haiku"))]
             libc::NOTE_PDATAMASK,
             #[cfg(any(
                 target_os = "dragonfly",
