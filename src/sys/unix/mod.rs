@@ -57,6 +57,7 @@ cfg_os_poll! {
         target_os = "hermit",
         target_os = "hurd",
         target_os = "nto",
+        target_os = "qnx",
         target_os = "vita",
         target_os = "cygwin",
         target_os = "wasi",
