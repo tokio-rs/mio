@@ -174,11 +174,22 @@ impl SelectorState {
                 }
             };
 
-            let mut event = ffi::SigEvent::pulse(self.coid, PRIO_INHERIT as i16, READY, index);
+            // SAFETY: an all-zero `sigevent` is valid, and SIGEV_PULSE_INIT only
+            // writes through the pointer to it.
+            let mut event: libc::sigevent = unsafe { std::mem::zeroed() };
+            unsafe {
+                libc::SIGEV_PULSE_INIT(
+                    &mut event,
+                    self.coid,
+                    PRIO_INHERIT as libc::c_short,
+                    READY.into(),
+                    index as *mut libc::c_void,
+                )
+            };
             // `fd` names the server allowed to deliver the event; the kernel rewrites
             // `event`. EAGAIN here means the RLIMIT_SIGEVENT_NP limit is reached.
             if let Err(err) = syscall!(MsgRegisterEvent(
-                (&mut event as *mut ffi::SigEvent).cast(),
+                (&mut event as *mut libc::sigevent).cast(),
                 fd
             )) {
                 slots.free.push(index);
@@ -188,7 +199,7 @@ impl SelectorState {
             let pending = match arm(fd, &event, interests_to_conds(interests)) {
                 Ok(met) => met,
                 Err(err) => {
-                    let _ = syscall!(MsgUnregisterEvent((&event as *const ffi::SigEvent).cast()));
+                    let _ = syscall!(MsgUnregisterEvent((&event as *const libc::sigevent).cast()));
                     slots.free.push(index);
                     return Err(err);
                 }
@@ -260,15 +271,15 @@ impl SelectorState {
             // its server may not support notify, so the result is ignored.
             // SAFETY: POLL takes no event.
             let _ = unsafe {
-                ffi::ionotify(
+                libc::ionotify(
                     fd,
-                    ffi::NOTIFY_ACTION_POLL,
+                    libc::_NOTIFY_ACTION_POLL,
                     interests_to_conds(slot.interests),
                     std::ptr::null(),
                 )
             };
             let res = syscall!(MsgUnregisterEvent(
-                (&slot.event as *const ffi::SigEvent).cast()
+                (&slot.event as *const libc::sigevent).cast()
             ));
 
             // Free the slot only after its event is unregistered.
@@ -320,7 +331,7 @@ impl SelectorState {
 
     /// Receive one pulse on our channel, waiting at most `wait` (`None` waits
     /// forever). Returns `None` on timeout.
-    fn receive(&self, wait: Option<Duration>) -> io::Result<Option<ffi::Pulse>> {
+    fn receive(&self, wait: Option<Duration>) -> io::Result<Option<libc::_pulse>> {
         if let Some(wait) = wait {
             let ns = u64::try_from(wait.as_nanos()).unwrap_or(u64::MAX);
             // Applies to the next receive-blocking call on this thread only; a
@@ -334,11 +345,11 @@ impl SelectorState {
             ))?;
         }
 
-        let mut pulse = MaybeUninit::<ffi::Pulse>::uninit();
+        let mut pulse = MaybeUninit::<libc::_pulse>::uninit();
         match syscall!(MsgReceivePulse(
             self.chid,
             pulse.as_mut_ptr().cast(),
-            size_of::<ffi::Pulse>(),
+            size_of::<libc::_pulse>(),
             ptr::null_mut()
         )) {
             // SAFETY: MsgReceivePulse succeeded, so it filled the buffer.
@@ -456,15 +467,15 @@ impl SelectorState {
     }
 
     /// Turn one pulse into at most one event.
-    fn handle(&self, pulse: &ffi::Pulse, events: &mut Events, pulsed: &mut Vec<usize>) {
-        // SAFETY: both of our pulse kinds are sent with a pointer-sized value.
-        let value = unsafe { pulse.value.sival_ptr } as usize;
+    fn handle(&self, pulse: &libc::_pulse, events: &mut Events, pulsed: &mut Vec<usize>) {
+        // Both of our pulse kinds carry a pointer-sized value.
+        let value = pulse.value.sival_ptr as usize;
         match pulse.code {
             // Reported as readable, like the other selectors' wakers.
             WAKE => {
                 events.push(Event {
                     token: Token(value),
-                    conds: ffi::NOTIFY_COND_INPUT,
+                    conds: libc::_NOTIFY_COND_INPUT,
                     revents: 0,
                 });
             }
@@ -487,10 +498,10 @@ impl Drop for SelectorState {
 fn interests_to_conds(interests: Interest) -> libc::c_int {
     let mut conds = 0;
     if interests.is_readable() {
-        conds |= ffi::NOTIFY_COND_INPUT;
+        conds |= libc::_NOTIFY_COND_INPUT;
     }
     if interests.is_writable() {
-        conds |= ffi::NOTIFY_COND_OUTPUT;
+        conds |= libc::_NOTIFY_COND_OUTPUT;
     }
     conds
 }
@@ -502,13 +513,13 @@ fn interests_to_conds(interests: Interest) -> libc::c_int {
 /// met ones are removed and the rest are armed again, until one call succeeds.
 /// That one call arms every remaining condition. A resource manager without
 /// notify support answers `ENOSYS`; such an fd is treated as always ready.
-fn arm(fd: RawFd, ev: &ffi::SigEvent, conds: libc::c_int) -> io::Result<libc::c_int> {
+fn arm(fd: RawFd, ev: &libc::sigevent, conds: libc::c_int) -> io::Result<libc::c_int> {
     let mut want = conds;
     let mut met = 0;
     while want != 0 {
         // SAFETY: `ev` was registered for `fd` with `MsgRegisterEvent` and
         // outlives the call.
-        let res = unsafe { ffi::ionotify(fd, ffi::NOTIFY_ACTION_POLLARM, want, ev) };
+        let res = unsafe { libc::ionotify(fd, libc::_NOTIFY_ACTION_POLLARM, want, ev) };
         if res == -1 {
             let err = io::Error::last_os_error();
             if err.raw_os_error() == Some(libc::ENOSYS) {
@@ -535,7 +546,7 @@ struct Slot {
     interests: Interest,
     /// The event passed to `MsgRegisterEvent`. The kernel rewrites it there, so
     /// arming and unregistering must use this copy.
-    event: ffi::SigEvent,
+    event: libc::sigevent,
     /// Conditions already reported and still true. They aren't reported again
     /// until they go false, which emulates edge-triggered readiness.
     reported: libc::c_int,
@@ -546,6 +557,11 @@ struct Slot {
     /// is sent for the slot, so `select` reports them.
     pending: libc::c_int,
 }
+
+// SAFETY: `libc::sigevent` holds a raw pointer only because `sigval` is a C
+// union of an int and a pointer. Here it carries the slot index, which is never
+// dereferenced, so moving a `Slot` to another thread is sound.
+unsafe impl Send for Slot {}
 
 /// The slot table.
 #[derive(Debug, Default)]
@@ -579,8 +595,6 @@ pub type Events = Vec<Event>;
 pub mod event {
     use std::fmt;
 
-    use super::ffi;
-
     use crate::sys::Event;
     use crate::Token;
 
@@ -589,11 +603,11 @@ pub mod event {
     }
 
     pub fn is_readable(event: &Event) -> bool {
-        event.conds & ffi::NOTIFY_COND_INPUT != 0
+        event.conds & libc::_NOTIFY_COND_INPUT != 0
     }
 
     pub fn is_writable(event: &Event) -> bool {
-        event.conds & ffi::NOTIFY_COND_OUTPUT != 0
+        event.conds & libc::_NOTIFY_COND_OUTPUT != 0
     }
 
     // `ionotify()` can't report hang-ups or errors, so these read `revents`,
@@ -618,7 +632,7 @@ pub mod event {
     }
 
     pub fn is_priority(event: &Event) -> bool {
-        event.conds & ffi::NOTIFY_COND_OBAND != 0
+        event.conds & libc::_NOTIFY_COND_OBAND != 0
     }
 
     pub fn is_aio(_: &Event) -> bool {
@@ -637,9 +651,9 @@ pub mod event {
         debug_detail!(
             CondsDetails(libc::c_int),
             check_conds,
-            ffi::NOTIFY_COND_INPUT,
-            ffi::NOTIFY_COND_OUTPUT,
-            ffi::NOTIFY_COND_OBAND,
+            libc::_NOTIFY_COND_INPUT,
+            libc::_NOTIFY_COND_OUTPUT,
+            libc::_NOTIFY_COND_OBAND,
         );
 
         #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -670,120 +684,4 @@ cfg_io_source! {
     mod registered_io_source;
     pub(crate) use registered_io_source::IoSourceState;
     use registered_io_source::RegistrationRecord;
-}
-
-/// QNX 8 items the libc crate doesn't provide yet.
-mod ffi {
-    #![allow(dead_code)]
-    use libc::{c_int, c_long, c_uint, c_ulong, c_void};
-
-    // sys/iomgr.h: conditions.
-    pub(super) const NOTIFY_COND_OBAND: c_int = 0x4000_0000;
-    pub(super) const NOTIFY_COND_OUTPUT: c_int = 0x2000_0000;
-    pub(super) const NOTIFY_COND_INPUT: c_int = 0x1000_0000;
-
-    // sys/iomgr.h: actions.
-    pub(super) const NOTIFY_ACTION_POLL: c_int = 0x2;
-    pub(super) const NOTIFY_ACTION_POLLARM: c_int = 0x3;
-
-    // sys/siginfo.h
-    pub(super) const SIGEV_PULSE: c_int = 4;
-
-    // sys/siginfo.h: union sigval.
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    pub(super) union SigVal {
-        pub(super) sival_int: c_int,
-        pub(super) sival_ptr: *mut c_void,
-        pub(super) sival_long: c_long,
-        pub(super) sival_ulong: c_ulong,
-    }
-
-    // sys/siginfo.h: struct sigevent, union __sigev_un1.
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    pub(super) union SigevUn1 {
-        pub(super) sigev_signo: c_int,
-        pub(super) sigev_coid: c_int,
-        pub(super) sigev_id: c_int,
-        pub(super) sigev_notify_function: Option<unsafe extern "C" fn(SigVal)>,
-        pub(super) sigev_addr: *mut c_uint, // volatile unsigned *
-        pub(super) sigev_handle: c_uint,
-    }
-
-    // sys/siginfo.h: struct sigevent, __sigev_un2.__st.
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    pub(super) struct SigevSt {
-        pub(super) sigev_code: i16,     // short
-        pub(super) sigev_priority: i16, // short
-    }
-
-    // sys/siginfo.h: struct sigevent, union __sigev_un2.
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    pub(super) union SigevUn2 {
-        pub(super) st: SigevSt,
-        pub(super) sigev_notify_attributes: *mut libc::pthread_attr_t,
-        pub(super) sigev_memop: c_int,
-    }
-
-    // sys/siginfo.h: struct sigevent.
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    pub(super) struct SigEvent {
-        pub(super) sigev_notify: c_int,
-        pub(super) sigev_un1: SigevUn1,
-        pub(super) sigev_value: SigVal,
-        pub(super) sigev_un2: SigevUn2,
-    }
-
-    impl std::fmt::Debug for SigEvent {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.debug_struct("SigEvent").finish_non_exhaustive()
-        }
-    }
-
-    // SAFETY: plain data; the pointer fields are never dereferenced here.
-    unsafe impl Send for SigEvent {}
-
-    impl SigEvent {
-        /// Same as the C macro SIGEV_PULSE_INIT (sys/siginfo.h).
-        pub(super) fn pulse(coid: c_int, priority: i16, code: i8, value: usize) -> SigEvent {
-            SigEvent {
-                sigev_notify: SIGEV_PULSE,
-                sigev_un1: SigevUn1 { sigev_coid: coid },
-                sigev_value: SigVal {
-                    sival_ptr: value as *mut c_void,
-                },
-                sigev_un2: SigevUn2 {
-                    st: SigevSt {
-                        sigev_code: code as i16,
-                        sigev_priority: priority,
-                    },
-                },
-            }
-        }
-    }
-
-    // sys/neutrino.h: struct _pulse.
-    #[repr(C)]
-    pub(super) struct Pulse {
-        pub(super) r#type: u16,
-        pub(super) subtype: u16,
-        pub(super) code: i8,
-        pub(super) zero: [u8; 3],
-        pub(super) value: SigVal,
-        pub(super) scoid: i32,
-    }
-
-    // unistd.h
-    extern "C" {
-        pub(super) fn ionotify(
-            fd: c_int,
-            action: c_int,
-            flags: c_int,
-            event: *const SigEvent,
-        ) -> c_int;
-    }
 }
