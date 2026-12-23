@@ -73,7 +73,10 @@ impl Selector {
     }
     }
 
-    #[cfg(not(any(target_os = "horizon", target_os = "wasi")))]
+    #[cfg(not(any(
+        target_os = "horizon",
+        all(target_os = "wasi", any(target_env = "p1", target_env = "p2"))
+    )))]
     pub fn wake(&self, token: Token) -> io::Result<()> {
         self.state.wake(token)
     }
@@ -323,7 +326,7 @@ impl SelectorState {
         token: Token,
         interests: Interest,
     ) -> io::Result<Arc<RegistrationRecord>> {
-        #[cfg(all(debug_assertions, not(target_os = "wasi")))]
+        #[cfg(debug_assertions)]
         if Some(fd) == self.notify_waker.fd() {
             return Err(io::Error::from(io::ErrorKind::InvalidInput));
         }
@@ -457,7 +460,10 @@ impl SelectorState {
         })
     }
 
-    #[cfg(not(any(target_os = "horizon", target_os = "wasi")))]
+    #[cfg(not(any(
+        target_os = "horizon",
+        all(target_os = "wasi", any(target_env = "p1", target_env = "p2"))
+    )))]
     pub fn wake(&self, token: Token) -> io::Result<()> {
         self.pending_wake_token.lock().unwrap().replace(token);
         self.notify_waker.wake()
@@ -647,14 +653,20 @@ pub mod event {
     }
 }
 
-#[cfg(not(any(target_os = "wasi", target_os = "horizon")))]
+#[cfg(not(any(
+    all(target_os = "wasi", any(target_env = "p1", target_env = "p2")),
+    target_os = "horizon"
+)))]
 #[derive(Debug)]
 pub(crate) struct Waker {
     selector: Selector,
     token: Token,
 }
 
-#[cfg(not(any(target_os = "wasi", target_os = "horizon")))]
+#[cfg(not(any(
+    all(target_os = "wasi", any(target_env = "p1", target_env = "p2")),
+    target_os = "horizon"
+)))]
 impl Waker {
     pub(crate) fn new(selector: &Selector, token: Token) -> io::Result<Waker> {
         Ok(Waker {

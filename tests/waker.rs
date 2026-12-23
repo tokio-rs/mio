@@ -1,4 +1,4 @@
-#![cfg(not(target_os = "wasi"))]
+#![cfg(not(all(target_os = "wasi", any(target_env = "p1", target_env = "p2"))))]
 #![cfg(all(feature = "os-poll", feature = "net"))]
 
 use mio::{Events, Poll, Token, Waker};
@@ -46,6 +46,7 @@ fn waker_multiple_wakeups_same_thread() {
 }
 
 #[test]
+#[cfg_attr(target_os = "wasi", ignore = "WASI does not yet support multithreading")]
 fn waker_wakeup_different_thread() {
     init();
 
@@ -69,6 +70,7 @@ fn waker_wakeup_different_thread() {
 }
 
 #[test]
+#[cfg_attr(target_os = "wasi", ignore = "WASI does not yet support multithreading")]
 fn waker_multiple_wakeups_different_thread() {
     init();
 
