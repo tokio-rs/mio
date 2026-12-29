@@ -238,13 +238,16 @@ impl SelectorState {
                 num_fd_events = num_events;
             };
 
-            let pending_wake_token = self.pending_wake_token.lock().unwrap().take();
-
+            // Reset the waker before taking the token, a concurrent call to `wake` stores
+            // them in the opposite order.
             if notified {
                 self.notify_waker.ack_and_reset();
-                if pending_wake_token.is_some() {
-                    num_fd_events += 1;
-                }
+            }
+
+            let pending_wake_token = self.pending_wake_token.lock().unwrap().take();
+
+            if notified && pending_wake_token.is_some() {
+                num_fd_events += 1;
             }
 
             // We now check whether this poll was performed with descriptors which were pending
@@ -407,6 +410,11 @@ impl SelectorState {
         // If there was no caller of `wait` our notification was not removed from the pipe.
         if sent_notification {
             self.notify_waker.ack_and_reset();
+
+            // The reset may have consumed the notification of a concurrent call to `wake`.
+            if self.pending_wake_token.lock().unwrap().is_some() {
+                let _ = self.notify_waker.wake();
+            }
         }
 
         let res = f(&mut *fds);
