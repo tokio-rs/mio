@@ -37,6 +37,7 @@ cfg_os_poll! {
             target_os = "tvos",
             target_os = "visionos",
             target_os = "watchos",
+            target_os = "haiku",
         )
     ), path = "selector/kqueue.rs")]
     #[cfg_attr(all(
@@ -49,7 +50,6 @@ cfg_os_poll! {
         target_os = "espidf",
         target_os = "nuttx",
         target_os = "fuchsia",
-        target_os = "haiku",
         target_os = "hermit",
         target_os = "hurd",
         target_os = "nto",
