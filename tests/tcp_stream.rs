@@ -952,10 +952,6 @@ fn start_listener(
     (thread_handle, receiver.recv().unwrap())
 }
 
-#[cfg_attr(
-    target_os = "wasi",
-    ignore = "WASI does not yet support `POLLHUP` or `POLLRDHUP`"
-)]
 #[cfg_attr(miri, ignore = "Miri doesn't support lingering")]
 #[test]
 fn hup_event_on_disconnect() {

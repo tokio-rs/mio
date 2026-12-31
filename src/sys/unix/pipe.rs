@@ -25,9 +25,16 @@ pub(crate) fn new_raw() -> io::Result<[RawFd; 2]> {
         target_os = "vita",
         target_os = "cygwin",
         target_os = "nuttx",
+        all(target_os = "wasi", target_env = "p3"),
     ))]
     unsafe {
-        if libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) != 0 {
+        // WASI has no `exec`, so `O_CLOEXEC` is not defined there; use 0 instead.
+        #[cfg(target_os = "wasi")]
+        let cloexec = 0;
+        #[cfg(not(target_os = "wasi"))]
+        let cloexec = libc::O_CLOEXEC;
+
+        if libc::pipe2(fds.as_mut_ptr(), cloexec | libc::O_NONBLOCK) != 0 {
             return Err(io::Error::last_os_error());
         }
     }
@@ -67,6 +74,11 @@ pub(crate) fn new_raw() -> io::Result<[RawFd; 2]> {
     Ok(fds)
 }
 
+// `mio::unix::pipe` is not exported on WASI.
+//
+// WASI's `ChildStdin`, `ChildStdout` and `ChildStderr` do not implement
+// `IntoRawFd`, so the `From` impls below cannot compile there.
+#[cfg(not(target_os = "wasi"))]
 cfg_os_ext! {
 use std::fs::File;
 use std::io::{IoSlice, IoSliceMut, Read, Write};

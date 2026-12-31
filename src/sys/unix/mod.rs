@@ -118,9 +118,10 @@ cfg_os_poll! {
         all(mio_unsupported_force_poll_poll, target_os = "solaris"),
         target_os = "vita",
         target_os = "cygwin",
-        all(target_os = "wasi", target_env = "p1")
+        all(target_os = "wasi", target_env = "p1"),
+        all(target_os = "wasi", target_env = "p3"),
     ), path = "waker/pipe.rs")]
-    #[cfg_attr(any(target_os = "horizon", all(target_os = "wasi", not(target_env = "p1"))), path = "waker/single_threaded.rs")]
+    #[cfg_attr(any(target_os = "horizon", all(target_os = "wasi", target_env = "p2")), path = "waker/single_threaded.rs")]
     mod waker;
     #[cfg(all(not(mio_unsupported_force_poll_poll), target_os = "solaris"))]
     pub(crate) use self::waker::Waker;
@@ -173,9 +174,10 @@ cfg_os_poll! {
             all(mio_unsupported_force_poll_poll, target_os = "solaris"),
             target_os = "vita",
             target_os = "cygwin",
+            all(target_os = "wasi", target_env = "p3"),
         ),
         not(target_os = "hermit"),
-        not(target_os = "wasi"),
+        not(all(target_os = "wasi", any(target_env = "p1", target_env = "p2"))),
     ))]
     pub(crate) mod pipe;
 }

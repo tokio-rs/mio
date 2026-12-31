@@ -54,7 +54,10 @@ mod interest;
 mod poll;
 mod sys;
 mod token;
-#[cfg(not(any(target_os = "horizon", target_os = "wasi")))]
+#[cfg(not(any(
+    target_os = "horizon",
+    all(target_os = "wasi", any(target_env = "p1", target_env = "p2"))
+)))]
 mod waker;
 
 pub mod event;
@@ -72,7 +75,10 @@ pub use event::Events;
 pub use interest::Interest;
 pub use poll::{Poll, Registry};
 pub use token::Token;
-#[cfg(not(any(target_os = "horizon", target_os = "wasi")))]
+#[cfg(not(any(
+    target_os = "horizon",
+    all(target_os = "wasi", any(target_env = "p1", target_env = "p2"))
+)))]
 pub use waker::Waker;
 
 #[cfg(all(unix, feature = "os-ext"))]
